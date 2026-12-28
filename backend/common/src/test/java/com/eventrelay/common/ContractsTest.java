@@ -16,6 +16,8 @@ class ContractsTest {
     @Test void signatureBindsEveryField() {
         var signer = new Signing("k".repeat(32));
         String signature = signer.signature("one", "id", 123, "{}");
+        // Independent Node.js createHmac fixture, using the displayed hex secret as UTF-8.
+        assertEquals("v1=2e43b4baa7670514230a4948493590d75d111c74552a2addad58f65eb8b95525", signature);
         assertNotEquals(signature, signer.signature("two", "id", 123, "{}"));
         assertNotEquals(signature, signer.signature("one", "id2", 123, "{}"));
         assertNotEquals(signature, signer.signature("one", "id", 124, "{}"));

@@ -7,7 +7,9 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -27,7 +29,10 @@ class Events {
 
     Events(JdbcTemplate db) { this.db = db; }
 
-    @Transactional
+    @ExceptionHandler({CannotGetJdbcConnectionException.class, TransientDataAccessException.class})
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    void busy() { }
+
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Event accept(@RequestHeader("Idempotency-Key") String key, @RequestBody Input input) {
@@ -41,24 +46,27 @@ class Events {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
 
         String endpoint = input.endpointId().toString();
-        var enabled = db.query("SELECT enabled FROM endpoints WHERE id=? FOR SHARE",
-                (rs, i) -> rs.getBoolean(1), endpoint);
-        if (enabled.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-
         String id = UUID.randomUUID().toString();
-        // The unique request_key serializes competing submissions across replicas.
-        db.update("""
-                INSERT INTO events(id,request_key,endpoint_id,event_type,payload) VALUES (?,?,?,?,?)
-                ON DUPLICATE KEY UPDATE id=id
-                """, id, key, endpoint, input.type(), payload);
-
-        Event event = db.queryForObject("SELECT * FROM events WHERE request_key=? FOR UPDATE", (rs, i) -> {
+        Instant created = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        // A single autocommitted statement validates the destination and persists the job.
+        // Only replays and invalid destinations pay for additional database round trips.
+        try {
+            int inserted = db.update("""
+                    INSERT INTO events(id,request_key,endpoint_id,event_type,payload,created_at)
+                    SELECT ?,?,id,?,?,? FROM endpoints WHERE id=? AND enabled=TRUE
+                    """, id, key, input.type(), payload, java.sql.Timestamp.from(created), endpoint);
+            if (inserted == 1) return new Event(id, endpoint, input.type(), "PENDING", 0, created);
+        } catch (DuplicateKeyException existing) {
+            // The unique request_key serializes competing submissions across replicas.
+        }
+        var previous = db.query("SELECT * FROM events WHERE request_key=?", (rs, i) -> {
             if (!endpoint.equals(rs.getString("endpoint_id")) || !input.type().equals(rs.getString("event_type"))
                     || !payload.equals(rs.getString("payload"))) throw new ResponseStatusException(HttpStatus.CONFLICT);
             return ROW.mapRow(rs, i);
         }, key);
-        if (id.equals(event.id()) && !enabled.getFirst()) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        return event;
+        if (!previous.isEmpty()) return previous.getFirst();
+        boolean found = db.queryForObject("SELECT EXISTS(SELECT 1 FROM endpoints WHERE id=?)", Boolean.class, endpoint);
+        throw new ResponseStatusException(found ? HttpStatus.CONFLICT : HttpStatus.NOT_FOUND);
     }
 
     @GetMapping("/{id}")

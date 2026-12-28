@@ -96,6 +96,7 @@ services:
     build: {context: ., args: {SERVICE: delivery}}
     environment:
       <<: [*sql, *sign, *broker]
+      SPRING_DATASOURCE_HIKARI_TRANSACTION_ISOLATION: TRANSACTION_READ_COMMITTED
     depends_on:
       kafka: {condition: service_healthy}
       endpoints: {condition: service_healthy}

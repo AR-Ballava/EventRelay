@@ -1,5 +1,5 @@
 name: Verify EventRelay
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 concurrency:
@@ -28,6 +28,18 @@ jobs:
       - run: mvn -B -ntp -f tests/pom.xml test
       - run: node scripts/live.mjs
       - run: node scripts/recovery.mjs
+      - name: Benchmark acceptance on a disposable stack
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[benchmark]'))
+        run: |
+          result=0
+          docker compose run --rm -T k6 || result=$?
+          for i in {1..24}; do
+            read -r total delivered < <(docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -urelay relay' <<< "SELECT COUNT(*), COALESCE(SUM(status='DELIVERED'),0) FROM events WHERE event_type='load.test'")
+            echo "Load events persisted $total delivered $delivered"
+            if [[ "$total" -gt 0 && "$total" -eq "$delivered" ]]; then exit "$result"; fi
+            sleep 5
+          done
+          exit 1
       - if: failure()
         run: docker compose ps -a && docker compose logs --tail 80 gateway delivery analytics ingestion notifications endpoints
       - if: always()
