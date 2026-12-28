@@ -17,7 +17,8 @@ async function post(path, payload) {
 }
 const timeout = setTimeout(() => { throw Error('No WebSocket update in 45 seconds') }, 45000)
 const ws = new WebSocket('ws://localhost:8280/api/live', ['relay', 'key.' + token])
-await once(ws, 'open')
+const ready = once(ws, 'message')
+assert.equal(JSON.parse((await ready)[0].data).ready, true)
 assert.equal(ws.protocol, 'relay')
 const { endpoint } = await post('/endpoints', { name: 'Live check', url: 'http://receiver:8080/ok' })
 const type = 'test.' + randomUUID()

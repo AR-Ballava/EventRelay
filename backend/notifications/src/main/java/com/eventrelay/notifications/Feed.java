@@ -34,8 +34,16 @@ class Feed extends TextWebSocketHandler implements WebSocketConfigurer, SubProto
     @Override public List<String> getSubProtocols() { return List.of("relay"); }
 
     @Override public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        if (sessions.size() >= 500) session.close(CloseStatus.SERVICE_OVERLOAD);
-        else sessions.add(session);
+        if (sessions.size() >= 500) {
+            session.close(CloseStatus.SERVICE_OVERLOAD);
+            return;
+        }
+        // The gateway can finish the client upgrade before this upstream socket exists.
+        // Signal readiness only after registering, serialized with broadcasts.
+        synchronized (session) {
+            sessions.add(session);
+            session.sendMessage(new TextMessage("{\"ready\":true}"));
+        }
     }
 
     @Override public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
@@ -47,7 +55,9 @@ class Feed extends TextWebSocketHandler implements WebSocketConfigurer, SubProto
     void broadcast(String payload, Acknowledgment ack) {
         if (!sessions.isEmpty()) fanout.execute(() -> sessions.forEach(session -> {
             try {
-                session.sendMessage(new TextMessage(payload));
+                synchronized (session) {
+                    session.sendMessage(new TextMessage(payload));
+                }
             } catch (IOException | IllegalStateException ex) {
                 sessions.remove(session);
                 try { session.close(); } catch (IOException ignored) { }

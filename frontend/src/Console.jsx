@@ -65,8 +65,8 @@ export default function Console({ token }) {
     function connect() {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
       socket = new WebSocket(protocol + '//' + location.host + '/api/live', ['relay', 'key.' + token])
-      socket.onopen = () => setLive(true)
-      socket.onmessage = () => {
+      socket.onmessage = event => {
+        if (JSON.parse(event.data).ready) setLive(true)
         if (!timer) timer = setTimeout(() => { timer = null; refresh() }, 600)
       }
       socket.onclose = () => {
