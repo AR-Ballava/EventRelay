@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
+  <a href="docs/engineering-notes.md">Engineering notes</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="docs/api.md">API guide</a> ·
   <a href="docs/openapi.yaml">OpenAPI</a> ·
@@ -19,9 +20,19 @@
   <a href="docs/operations.md">Operations</a>
 </p>
 
-**EventRelay delivers signed webhooks even when a destination goes offline temporarily.** Submit an event once, keep its ID, and follow each delivery attempt in the React console. If a receiver stays unavailable, inspect the failure and replay the event after fixing the destination.
+**EventRelay is a Java 21 webhook delivery service.** A checkout can finish while a worker retries a failed notification to billing. Each event has a stable ID, a signed payload and an attempt history.
 
-Consider a checkout service sending `payment.created`. EventRelay returns **202 Accepted** after MySQL commits the event. If the billing service responds with **503**, a worker retries in the background. Checkout can finish while the console tracks when billing acknowledges the event.
+**Project owner** · [Ballava Tandi](https://github.com/AR-Ballava) · [How the project evolved](docs/architecture.md#how-the-project-was-built) · [Test results](https://github.com/AR-Ballava/EventRelay/actions/workflows/verify.yml)
+
+### Eight submissions, one event, two delivery attempts
+
+What happens if checkout loses the response and retries while billing is down? The [executable example](docs/examples/trace.mjs) submits the same `payment.created` request eight times concurrently. All eight responses carry the same event ID. Billing returns **503**, then **204**. The distinction matters. The database can prevent duplicate submissions, but the receiver still has to handle repeat HTTP calls.
+
+You can inspect these three decisions directly in the source.
+
+- [The SQL that decides which request wins](docs/engineering-notes.md#eight-clients-race-to-insert-one-event) and why the original transaction changed after connection pool timeouts.
+- [The crash window after a successful HTTP response](docs/engineering-notes.md#billing-commits-and-the-worker-crashes) and what a worker lease can actually protect.
+- [A WebSocket test that passed on retry](docs/engineering-notes.md#the-socket-opened-before-the-subscriber-was-ready) and the difference between a connection and a subscription.
 
 ![EventRelay console showing delivery totals, a scheduled retry, a successful delivery and a dead letter from local integration tests](docs/assets/console.png)
 
@@ -41,15 +52,14 @@ The [startup script](scripts/start.mjs) generates local credentials on first use
 2. Click **Add endpoint**, enter `Billing sandbox` and select `http://receiver:8080/retry`. Save the signing secret when it appears. Click **Done**.
 3. Choose **Send event**, select the new endpoint and submit the default `payment.created` payload. Watch the first attempt return **503** and the second return **204**. [View the attempt history](docs/assets/retry.png).
 
-Prefer the terminal? Run this from the repository root after startup. The [example](docs/examples/trace.mjs) creates its own demo endpoint, checks deduplication and waits for both delivery records.
+Prefer the terminal? Run this from the repository root after startup. The [example](docs/examples/trace.mjs) creates its own demo endpoint and checks the IDs, attempt numbers, HTTP responses and final states. The [CI workflow](.github/workflows/verify.yml) runs the same example.
 
 ```sh
 node docs/examples/trace.mjs
 ```
 
 ```text
-Accepted <event-id>
-Same request + same key returned the original event
+8 submissions returned HTTP 202 with one event ID: <event-id>
 Changed request + same key returned HTTP 409
 #1  HTTP 503  RETRY
 #2  HTTP 204  DELIVERED
@@ -123,6 +133,7 @@ The [verification workflow](.github/workflows/verify.yml) builds the project and
 
 | If you want to… | Read |
 | --- | --- |
+| Review three failure cases and the code behind them | [Engineering notes](docs/engineering-notes.md) |
 | Understand how the six services were built and why they share some state | [Architecture and build history](docs/architecture.md) |
 | Submit, trace and replay an event from a client | [API guide](docs/api.md) · [Importable OpenAPI contract](docs/openapi.yaml) |
 | Change a service, configure the stack or diagnose startup | [Development guide](docs/development.md) |

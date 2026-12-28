@@ -12,7 +12,7 @@ Start the [local stack](../README.md#quickstart). The API base URL is `http://lo
 node docs/examples/trace.mjs
 ```
 
-The [example source](examples/trace.mjs) registers a synthetic endpoint, submits one event twice, checks that a conflicting submission returns 409 and polls until it observes a 503 followed by a 204. Each run writes a new endpoint and event. It uses only the local demo receiver and prints no keys.
+The [example source](examples/trace.mjs) registers a synthetic endpoint, submits the same event eight times concurrently, checks that a conflicting submission returns 409 and polls until it observes a 503 followed by a 204. Each run writes a new endpoint and event. It uses only the local demo receiver and prints no keys.
 
 ## Authenticate
 

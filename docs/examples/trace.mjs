@@ -30,11 +30,15 @@ const { endpoint } = await request('/endpoints', {
   body: { name: 'Retry demo ' + key.slice(0, 8), url }, expect: 201,
 })
 const body = { endpointId: endpoint.id, type: 'payment.created', data: { amount: 1250, currency: 'INR' } }
-const event = await request('/events', { body, key, expect: 202 })
-console.log('Accepted', event.id)
-const duplicate = await request('/events', { body, key, expect: 202 })
-assert.equal(duplicate.id, event.id)
-console.log('Same request + same key returned the original event')
+// Launch all submissions before awaiting any response. The state in the responses
+// can differ if a worker claims the event while the other requests are arriving.
+const submissions = await Promise.all(Array.from({ length: 8 }, () =>
+  request('/events', { body, key, expect: 202 })))
+const ids = new Set(submissions.map(row => row.id))
+assert.equal(ids.size, 1, 'Concurrent requests created different event IDs')
+const [event] = submissions
+assert.equal(event.endpointId, endpoint.id)
+console.log(`${submissions.length} submissions returned HTTP 202 with one event ID: ${event.id}`)
 await request('/events', { body: { ...body, type: 'payment.updated' }, key, expect: 409 })
 console.log('Changed request + same key returned HTTP 409')
 
@@ -45,8 +49,12 @@ while (true) {
   if (current.status === 'DEAD') throw Error('Delivery failed. Inspect the event in the console.')
   if (current.status === 'DELIVERED' && attempts.length >= current.attempts) {
     attempts.sort((a, b) => a.number - b.number)
+    assert.equal(current.attempts, 2)
+    assert.deepEqual(attempts.map(a => [a.eventId, a.number, a.httpCode, a.status]), [
+      [event.id, 1, 503, 'RETRY'],
+      [event.id, 2, 204, 'DELIVERED'],
+    ])
     for (const a of attempts) console.log(`#${a.number}  HTTP ${a.httpCode}  ${a.status}`)
-    assert.deepEqual(attempts.map(a => a.httpCode), [503, 204])
     break
   }
   if (Date.now() >= deadline) throw Error('Timed out waiting for delivery and the MongoDB projection')
