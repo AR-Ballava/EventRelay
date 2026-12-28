@@ -1,0 +1,520 @@
+openapi: 3.0.3
+info:
+  title: EventRelay HTTP API
+  version: 1.0.0
+  description: Single-workspace HTTP contract. The WebSocket protocol and webhook receiver contract are documented
+    in docs/api.md. Use the local demo stack with a private bearer token.
+servers:
+- url: http://localhost:8280/api
+  description: Local Docker Compose
+security:
+- workspaceKey: []
+paths:
+  /endpoints/targets:
+    get:
+      tags:
+      - Endpoints
+      summary: Read the configured destination allowlist
+      operationId: listTargets
+      responses:
+        '200':
+          description: Exact approved URLs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  format: uri
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /endpoints:
+    get:
+      tags:
+      - Endpoints
+      summary: List endpoints newest first
+      operationId: listEndpoints
+      parameters:
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      responses:
+        '200':
+          description: Up to 100 endpoints
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Endpoint'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      tags:
+      - Endpoints
+      summary: Register a destination
+      operationId: registerEndpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: Store the signing secret now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '411':
+          $ref: '#/components/responses/Error411'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /endpoints/{id}:
+    patch:
+      tags:
+      - Endpoints
+      summary: Pause or resume an endpoint
+      operationId: setEnabled
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - enabled
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '204':
+          description: Endpoint updated
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '411':
+          $ref: '#/components/responses/Error411'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /events:
+    post:
+      tags:
+      - Events
+      summary: Persist a webhook for asynchronous delivery
+      operationId: submitEvent
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-zA-Z0-9._:-]{1,128}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Submission'
+      responses:
+        '202':
+          description: Event committed or matching original request found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '411':
+          $ref: '#/components/responses/Error411'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+    get:
+      tags:
+      - Events
+      summary: List events newest first
+      operationId: listEvents
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Status'
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      responses:
+        '200':
+          description: Up to 50 events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /events/{id}:
+    get:
+      tags:
+      - Events
+      summary: Read current event state
+      operationId: getEvent
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Current MySQL event state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /events/{id}/replay:
+    post:
+      tags:
+      - Events
+      summary: Requeue a dead event with an enabled destination
+      operationId: replayEvent
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              example: {}
+      responses:
+        '202':
+          description: Requeued with the original ID and a fresh retry budget
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '411':
+          $ref: '#/components/responses/Error411'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '415':
+          $ref: '#/components/responses/Error415'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /attempts:
+    get:
+      tags:
+      - Analytics
+      summary: List recent attempts across the workspace or for one event
+      operationId: listAttempts
+      parameters:
+      - name: eventId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Up to 100 attempts, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attempt'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /summary:
+    get:
+      tags:
+      - Analytics
+      summary: Count retained attempts by outcome
+      operationId: getSummary
+      responses:
+        '200':
+          description: Status buckets with zero results may be absent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Summary'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+components:
+  securitySchemes:
+    workspaceKey:
+      type: http
+      scheme: bearer
+      description: RELAY_API_KEY from your local .env file
+  schemas:
+    Endpoint:
+      type: object
+      required:
+      - id
+      - name
+      - url
+      - enabled
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+    Registration:
+      type: object
+      required:
+      - name
+      - url
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          example: Billing sandbox
+        url:
+          type: string
+          format: uri
+          maxLength: 1024
+          description: Exact value returned by the targets endpoint
+          example: http://receiver:8080/retry
+    Created:
+      type: object
+      required:
+      - endpoint
+      - signingSecret
+      properties:
+        endpoint:
+          $ref: '#/components/schemas/Endpoint'
+        signingSecret:
+          type: string
+          description: One-time signing key. Use the UTF-8 text as supplied.
+          readOnly: true
+    Submission:
+      type: object
+      required:
+      - endpointId
+      - type
+      - data
+      properties:
+        endpointId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$
+          example: payment.created
+        data:
+          type: object
+          additionalProperties: true
+          description: At most 65536 UTF-8 bytes of serialized JSON.
+          example:
+            amount: 1250
+            currency: INR
+    Status:
+      type: string
+      enum:
+      - PENDING
+      - IN_FLIGHT
+      - RETRY
+      - DELIVERED
+      - DEAD
+    Event:
+      type: object
+      required:
+      - id
+      - endpointId
+      - type
+      - status
+      - attempts
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        endpointId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        attempts:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+    Attempt:
+      type: object
+      required:
+      - id
+      - eventId
+      - endpointId
+      - type
+      - number
+      - status
+      - httpCode
+      - durationMs
+      - occurredAt
+      properties:
+        id:
+          type: string
+          description: Event ID and lifetime attempt number separated by a colon
+        eventId:
+          type: string
+          format: uuid
+        endpointId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        number:
+          type: integer
+        status:
+          type: string
+          enum:
+          - DELIVERED
+          - RETRY
+          - DEAD
+        httpCode:
+          type: integer
+          description: HTTP response, 0 on a transport error, or -1 when blocked locally.
+        durationMs:
+          type: integer
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+    Summary:
+      type: object
+      additionalProperties:
+        type: integer
+        format: int64
+      example:
+        DELIVERED: 3
+        RETRY: 1
+        DEAD: 2
+  responses:
+    Error400:
+      description: Invalid input or required header missing
+    Error401:
+      description: Missing or invalid workspace token
+    Error404:
+      description: Unknown resource
+    Error409:
+      description: Conflicting request or invalid state transition
+    Error411:
+      description: Send a request with a known content length
+    Error413:
+      description: Request or JSON data exceeds size limit
+    Error415:
+      description: Send application/json
+    Error429:
+      description: Workspace quota exhausted
+      headers:
+        Retry-After:
+          description: Wait this many seconds before retrying
+          schema:
+            type: integer
+    Error503:
+      description: Redis unavailable or temporary service failure

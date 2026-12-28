@@ -1,3 +1,5 @@
+[EventRelay](../README.md) / Operations · [Architecture](architecture.md) · [API](api.md) · [Development](development.md)
+
 # Operating EventRelay
 
 ## Delivery guarantees
@@ -36,6 +38,8 @@ export function valid(secret, headers, rawBuffer) {
 
 Check that the authenticated JSON body ID matches the header. Atomically record the ID with the receiver's business change. Return a success response for an already processed ID. A retry has a new timestamp and signature. The local receiver only simulates statuses and header presence.
 
+Keep the receiver's deduplication records for as long as a replay could repeat a business action. A manual replay retains the original webhook ID even days later. The five-minute timestamp check above limits the age of an individual signed request. It cannot replace business-level deduplication.
+
 ## Diagnosis
 
 Run `docker compose ps -a`, then `docker compose logs --since 5m delivery ingestion`. The ownership initializer should exit with code zero. Check internal `/actuator/health` and `/actuator/prometheus` on each service. Gateway metrics require the API credential. Monitor HTTP errors, Hikari wait time, Kafka consumer lag, `relay_attempts_total`, `relay_circuit_deferred_total`, MySQL disk use and oldest due job. The attempt and circuit meters appear on first use.
@@ -45,6 +49,17 @@ SELECT status, COUNT(*), MIN(created_at) FROM events GROUP BY status;
 SELECT MIN(next_at) FROM events WHERE next_at <= NOW(6);
 SELECT COUNT(*), MIN(available_at) FROM outbox;
 ```
+
+Run the SQL above in a read-only session against the `relay` database. The local stack also allows the following checks from the repository root.
+
+```sh
+docker compose exec -T delivery wget -qO- http://127.0.0.1:8080/actuator/health
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group delivery-v1
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group analytics-v1
+docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:9092 --topic relay.dead.v1
+```
+
+Compare lag across successive samples. Dead-topic offsets measure the log position, while the dashboard counts failure attempts. To find events that still need attention, filter the events view by **Dead letter**. Replaying an event leaves its original attempt in history.
 
 If Kafka is unavailable, existing SQL jobs accumulate. Restore the broker, check the three topics and watch backlog drain before adding traffic. If history stops, compare event state with MongoDB health and analytics group lag. Retain Kafka records longer than the expected recovery window. A permanently malformed record requires operator intervention. Only replay dead events after investigating the cause.
 

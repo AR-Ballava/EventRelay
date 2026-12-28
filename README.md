@@ -1,98 +1,132 @@
-# EventRelay
+<h1 align="center">
+  <img src="docs/assets/eventrelay.svg" width="100%" alt="EventRelay — Distributed webhook delivery. A payment.created event goes from 202 Accepted through a 503 retry to 204 Delivered.">
+</h1>
 
-EventRelay accepts webhook events over HTTP, signs and delivers them asynchronously, and shows every recorded attempt in a live React console. It runs as six Java 21 services in a single operator workspace.
+<p align="center">
+  <a href="https://github.com/AR-Ballava/EventRelay/actions/workflows/verify.yml"><img src="https://github.com/AR-Ballava/EventRelay/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify EventRelay on main"></a>
+  <a href="backend/pom.xml"><img src="https://img.shields.io/badge/Java-21-215681?style=flat" alt="Java 21"></a>
+  <a href="backend/pom.xml"><img src="https://img.shields.io/badge/Spring_Boot-4.1.4-40843b?style=flat" alt="Spring Boot 4.1.4"></a>
+  <a href="compose.yaml"><img src="https://img.shields.io/badge/Kafka-4.1.1-293a52?style=flat" alt="Apache Kafka 4.1.1"></a>
+  <a href="frontend/package.json"><img src="https://img.shields.io/badge/React-19-176b83?style=flat" alt="React 19"></a>
+</p>
 
-[GitHub Actions](https://github.com/AR-Ballava/EventRelay/actions/workflows/verify.yml) · [Benchmark results](docs/performance.md) · [Operations and deployment](docs/operations.md)
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="docs/api.md">API guide</a> ·
+  <a href="docs/openapi.yaml">OpenAPI</a> ·
+  <a href="docs/performance.md">Benchmarks</a> ·
+  <a href="docs/operations.md">Operations</a>
+</p>
 
-## Run locally
+**EventRelay delivers signed webhooks even when a destination goes offline temporarily.** Submit an event once, keep its ID, and follow each delivery attempt in the React console. If a receiver stays unavailable, inspect the failure and replay the event after fixing the destination.
 
-Install Java 21, Maven 3.9+, Node 22.12+ and Docker Compose v2 with Linux containers. Allow about 4 GB of Docker memory plus headroom for builds. From the repository root run
+Consider a checkout service sending `payment.created`. EventRelay returns **202 Accepted** after MySQL commits the event. If the billing service responds with **503**, a worker retries in the background. Checkout can finish while the console tracks when billing acknowledges the event.
+
+![EventRelay console showing delivery totals, a scheduled retry, a successful delivery and a dead letter from local integration tests](docs/assets/console.png)
+
+## Quickstart
+
+Install **JDK 21**, **Maven 3.9+**, **Node.js 22.12+** with npm, and **Docker Compose v2** with Linux containers. Start Docker and leave port `8280` free. Allow at least 4 GB of Docker memory plus build headroom.
 
 ```sh
+git clone https://github.com/AR-Ballava/EventRelay.git
+cd EventRelay
 node scripts/start.mjs
 ```
 
-This creates a local `.env` only if missing, packages the six services, builds React and starts the stack. Open [localhost:8280](http://localhost:8280) and enter the `RELAY_API_KEY` value from `.env`. The UI keeps it in memory until disconnect or reload. No credentials are bundled with the frontend.
+The [startup script](scripts/start.mjs) generates local credentials on first use, tests and packages six Spring Boot services, builds React and waits for Compose health checks. The first run downloads dependencies and container images.
 
-1. Add an endpoint with the approved destination `http://receiver:8080/retry`. Save the displayed signing secret once.
-2. Send a `payment.created` event. A test receiver returns 503 once, then 204. Inspect its attempt history.
-3. Try `/reject` for a permanent 422, then replay from the event details. The receiver will reject it again. Use `/ok` for immediate success.
-4. Stop with `docker compose down` and resume with `docker compose up -d --wait`. Named volumes retain state. Keep the original credentials with the volumes.
+1. Open **[localhost:8280](http://localhost:8280)**. Copy the value of `RELAY_API_KEY` from the generated `.env` file into **Workspace API key**. Click **Connect**.
+2. Click **Add endpoint**, enter `Billing sandbox` and select `http://receiver:8080/retry`. Save the signing secret when it appears. Click **Done**.
+3. Choose **Send event**, select the new endpoint and submit the default `payment.created` payload. Watch the first attempt return **503** and the second return **204**. [View the attempt history](docs/assets/retry.png).
 
-## Data flow
+Prefer the terminal? Run this from the repository root after startup. The [example](docs/examples/trace.mjs) creates its own demo endpoint, checks deduplication and waits for both delivery records.
 
-```mermaid
-flowchart LR
-    UI[React / API client] --> N[Nginx] --> G[Cloud Gateway]
-    G --> R[(Redis)]
-    G --> E[Endpoints]
-    G --> I[Ingestion]
-    E --> M[(MySQL)]
-    I --> M
-    M <--> D[Delivery]
-    D <--> K[Kafka]
-    D --> T[Webhook target]
-    K --> A[Analytics]
-    K --> W[Notifications]
-    A --> L[(MongoDB)]
-    G --> A
-    G <-->|WebSocket| W
+```sh
+node docs/examples/trace.mjs
 ```
 
-| Service | Responsibility |
-| --- | --- |
-| gateway | Spring Cloud Gateway, bearer authentication, shared Redis token bucket, body limits and WebSocket upgrade |
-| endpoints | Flyway migrations, immutable destination registration, enable or pause, one-time signing secret display |
-| ingestion | Durable acceptance, conflict detection, status lookup and dead-letter replay |
-| delivery | MySQL dispatch leases, Kafka consumers, signed HTTP calls, circuit breakers, retries and result outbox |
-| analytics | Idempotent MongoDB attempt documents, recent history and 30-day attempt counts |
-| notifications | Kafka consumer group per replica, authenticated WebSocket fanout, bounded in-memory buffer |
+```text
+Accepted <event-id>
+Same request + same key returned the original event
+Changed request + same key returned HTTP 409
+#1  HTTP 503  RETRY
+#2  HTTP 204  DELIVERED
+```
 
-Each service has its own executable JAR and image. Endpoints, ingestion and delivery deliberately share one relational schema so acceptance, dispatch and replay have transactional consistency. Apply backward-compatible migrations through endpoints before rolling out new consumers. [Spring Cloud compatibility](https://spring.io/projects/spring-cloud/) guides the Spring Boot and Cloud pairing.
-
-## API
-
-Use `Authorization: Bearer <RELAY_API_KEY>` on every request. The default token bucket permits 400 requests per second and a burst of 400 across the workspace. Configure `RELAY_RATE` in `.env`. Redis outages return 503 and exhausted tokens return 429 with `Retry-After`. Requests must have a known length and fit 72 KiB. Send `{}` for replay.
-
-| Method | Path | Contract |
+| Demo destination | Receiver behavior | What to inspect |
 | --- | --- | --- |
-| GET | /api/endpoints/targets | Exact approved destination URLs |
-| POST | /api/endpoints | JSON `{"name":"Billing","url":"http://receiver:8080/ok"}` returns 201 with endpoint and signingSecret |
-| GET | /api/endpoints?offset=0 | Newest 100 endpoints, secrets omitted |
-| PATCH | /api/endpoints/{id} | JSON `{"enabled":false}` returns 204 |
-| POST | /api/events | JSON and Idempotency-Key return 202 after SQL commit |
-| GET | /api/events?status=DEAD&offset=0 | Newest 50 events, optional status and offset |
-| GET | /api/events/{id} | Current authoritative event state |
-| POST | /api/events/{id}/replay | Requeue a dead event with an enabled destination, or 409 |
-| GET | /api/attempts?eventId={id} | Latest 100 attempts, optional event filter |
-| GET | /api/summary | Counts by attempt outcome, including prior failures and replays |
-| WS | /api/live | Offer protocols `relay` and `key.<RELAY_API_KEY>`. The gateway strips credentials and negotiates `relay`. |
+| `/ok` | Returns 204 | One completed attempt |
+| `/retry` | Returns 503 once per event ID, then 204 | Backoff and recovery |
+| `/reject` | Always returns 422 | Open a dead letter and click **Replay event**. A second rejection appears under the same ID. |
+| `/load` | Returns 204 | Isolated destination for k6 |
 
-After exporting the API key and an endpoint ID in your shell, submit a request with
+Use `docker compose down` to stop and `docker compose up -d --wait --wait-timeout 300` to resume. Keep `.env` with the existing volumes. See [setup and troubleshooting](docs/development.md) for manual builds and recovery.
 
-```sh
-curl -i http://localhost:8280/api/events \
-  -H "Authorization: Bearer $RELAY_API_KEY" \
-  -H "Idempotency-Key: invoice-101" \
-  -H "Content-Type: application/json" \
-  -d "{\"endpointId\":\"$ENDPOINT_ID\",\"type\":\"invoice.paid\",\"data\":{\"amount\":1250}}"
-```
+## Architecture
 
-Reuse a key for retries of the same request. Keys are case-sensitive and workspace-wide, with up to 128 letters, digits or characters from `._:-`. A changed destination, type or serialized JSON object returns 409. Keep object field order stable. Payload data must be a JSON object of at most 64 KiB. The event ID remains stable across retries and replay. A 202 response confirms persistence only.
+![Service map showing the gateway, Redis quota, ingestion, endpoint management, shared MySQL, delivery workers, a receiver, Kafka, analytics with MongoDB and WebSocket notifications](docs/assets/architecture.svg)
 
-Wait for the WebSocket message `{"ready":true}` before submitting events that you want to observe live. Reconcile over HTTP on reconnect.
+The map follows writes and delivery. The gateway also routes history queries to analytics and WebSocket upgrades to notifications. Only Nginx publishes a host port.
 
-## Verification
+| Service | What it owns | Start reading here |
+| --- | --- | --- |
+| Gateway | Bearer authentication, Redis token bucket, size limits and routing | [Access.java](backend/gateway/src/main/java/com/eventrelay/gateway/Access.java) · [Routes.java](backend/gateway/src/main/java/com/eventrelay/gateway/Routes.java) |
+| Endpoints | Approved URLs, signing secrets, pause and resume, schema migrations | [Endpoints.java](backend/endpoints/src/main/java/com/eventrelay/endpoints/Endpoints.java) |
+| Ingestion | Idempotent event acceptance, status and replay | [Events.java](backend/ingestion/src/main/java/com/eventrelay/ingestion/Events.java) |
+| Delivery | Due jobs, Kafka records, signed HTTP requests, retries and dead letters | [Dispatcher.java](backend/delivery/src/main/java/com/eventrelay/delivery/Dispatcher.java) · [Worker.java](backend/delivery/src/main/java/com/eventrelay/delivery/Worker.java) |
+| Analytics | MongoDB attempt history and 30-day outcome counts | [History.java](backend/analytics/src/main/java/com/eventrelay/analytics/History.java) |
+| Notifications | Live attempt updates for connected browsers | [Feed.java](backend/notifications/src/main/java/com/eventrelay/notifications/Feed.java) |
 
-Run these against a fresh local stack using the default demo targets. They create actual demo records.
+### What happens when something fails?
 
-```sh
-mvn -B -ntp -f backend/pom.xml verify
-mvn -B -ntp -f tests/pom.xml test
-node scripts/live.mjs
-node scripts/recovery.mjs
-docker compose run --rm -T k6
-docker compose run --rm -T k6 run -e MODE=paced /load.js
-```
+- **The caller times out.** Submit the same request with the same `Idempotency-Key`. A unique MySQL key returns the original event ID, even across concurrent submissions. Changing the request returns 409.
+- **Kafka is unavailable.** The accepted event stays in MySQL. A dispatcher can publish it again when its claim expires.
+- **A worker crashes.** Another worker can recover the job after its lease expires. A stale worker cannot overwrite the new result.
+- **A destination keeps failing.** Exponential backoff with jitter spreads retries. A circuit breaker defers calls to an unhealthy URL. A terminal failure goes to `relay.dead.v1` and becomes replayable.
+- **The browser disconnects.** Reconnect and read event state from MySQL through the API. MongoDB keeps the recorded attempt history for 30 days.
 
-See [operations and delivery guarantees](docs/operations.md) and [performance measurements](docs/performance.md). This Compose configuration is a loopback development environment. It uses a single broker, one copy of each datastore and a trusted private network. Read the deployment checklist before exposing services.
+> [!IMPORTANT]
+> Delivery is **at least once**. A receiver may process a webhook just before the worker crashes. Verify the signature and deduplicate by `Webhook-Id` before applying a business change. See the [receiver example](docs/operations.md#verify-incoming-webhooks).
+
+Explore the [request sequence, state transitions and storage model](docs/architecture.md), or follow [how we built the project, commit by commit](docs/architecture.md#how-the-project-was-built).
+
+## Measured performance
+
+Two 30-second k6 scenarios ran against the complete stack on one GitHub-hosted Ubuntu runner. The latency below measures the time to accept an event through the HTTP API.
+
+| Scenario | Accepted | API p95 | HTTP failures |
+| --- | ---: | ---: | ---: |
+| 250 arrivals/s, up to 100 virtual users | 7,500 / 7,500 | 178.29 ms | 0 |
+| 100 active virtual users, paced every 400 ms | 7,501 / 7,501 | 23.13 ms | 0 |
+
+**All 15,001 events reached the local test receiver.** The first check after the load window found 13,433 delivered. The remainder drained within two more five-second checks. The second scenario used a warm stack. Local Docker Desktop runs under memory pressure missed the latency target.
+
+[Inspect the CI run](https://github.com/AR-Ballava/EventRelay/actions/runs/52354787814/job/161931327854) · [Reproduce the tests and review limitations](docs/performance.md)
+
+## Build and verify
+
+Run these commands from the repository root with the default local stack running. Integration checks create demo data.
+
+| Command | What it verifies |
+| --- | --- |
+| `mvn -B -ntp -f backend/pom.xml verify` | Builds all services and tests signing, destination validation, gateway checks and retry policy |
+| `npm --prefix frontend run build` | Produces the Vite bundle served by Nginx |
+| `mvn -B -ntp -f tests/pom.xml test` | REST Assured exercises authentication, concurrent submissions, retries, pause and replay |
+| `node scripts/live.mjs` | Correlates a WebSocket message with a new event |
+| `node scripts/recovery.mjs` | Recovers a synthetic job with an expired worker lease |
+
+The [verification workflow](.github/workflows/verify.yml) builds the project and runs the integration checks on pushes and pull requests. Run it manually to include both benchmarks.
+
+## Documentation
+
+| If you want to… | Read |
+| --- | --- |
+| Understand how the six services were built and why they share some state | [Architecture and build history](docs/architecture.md) |
+| Submit, trace and replay an event from a client | [API guide](docs/api.md) · [Importable OpenAPI contract](docs/openapi.yaml) |
+| Change a service, configure the stack or diagnose startup | [Development guide](docs/development.md) |
+| Verify signatures, monitor the queue or plan a deployment | [Operations runbook](docs/operations.md) |
+| Evaluate throughput and latency | [Benchmark report](docs/performance.md) |
+
+**Deployment scope.** The supplied Compose stack serves one trusted workspace on loopback. A standalone frontend deployment needs a connected API and WebSocket gateway. Review the [public deployment checklist](docs/operations.md#before-a-public-deployment) before exposing the stack.

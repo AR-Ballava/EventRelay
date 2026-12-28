@@ -1,3 +1,5 @@
+[EventRelay](../README.md) / Performance · [Test strategy](development.md#test-strategy) · [Load script](../tests/load.js)
+
 # Measured performance
 
 ## What the tests measure

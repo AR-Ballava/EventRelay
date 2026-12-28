@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-labelledby="title desc">
+  <title id="title">EventRelay service map</title>
+  <desc id="desc">The gateway routes endpoint and ingestion writes to services backed by MySQL. Delivery coordinates leased jobs through Kafka, signs HTTP requests, and publishes attempt results to analytics and notifications.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10Z" fill="#9fb7d0"/>
+    </marker>
+    <style>
+      text{font-family:'Segoe UI',Arial,sans-serif}
+      .name{font-size:25px;font-weight:700;fill:#f3f7ff}
+      .num{font-size:17px;font-weight:bold;font-family:Consolas,monospace}
+      .detail{font-size:19px;fill:#c7d8eb}
+      .edge{font-size:17px;fill:#b3c8dd;text-anchor:middle}
+    </style>
+  </defs>
+  <rect width="1200" height="760" rx="18" fill="#0a1424"/>
+  <g fill="#a7c0d9" font-size="19" font-weight="600">
+    <text x="40" y="47">React console or API client via Nginx</text>
+    <circle cx="662" cy="40" r="7" fill="#59e4ce"/><text x="680" y="47">Service</text>
+    <circle cx="815" cy="40" r="7" fill="#8fc9ff"/><text x="833" y="47">Infrastructure</text>
+    <circle cx="1030" cy="40" r="7" fill="#ffcf88"/><text x="1048" y="47">Destination</text>
+  </g>
+  <g fill="none" stroke="#9fb7d0" stroke-width="2.5" marker-end="url(#arrow)">
+    <path d="M190 60V96"/>
+    <path d="M342 155H446"/>
+    <path d="M752 155H856"/>
+    <path d="M122 212V320"/>
+    <path d="M265 322V267H910V214"/>
+    <path d="M1084 214V320" marker-start="url(#arrow)"/>
+    <path d="M858 379H754"/>
+    <path d="M1010 438V544" marker-start="url(#arrow)"/>
+    <path d="M858 603H754"/>
+    <path d="M1010 660V714H190V662"/>
+  </g>
+  <g class="edge">
+    <text x="395" y="140">events</text>
+    <text x="805" y="140">insert</text>
+    <text x="59" y="272">targets</text>
+    <text x="600" y="253">Endpoint configuration and schema migrations</text>
+    <text x="1018" y="260">claim</text><text x="1018" y="282">commit</text>
+    <text x="805" y="349">signed</text><text x="805" y="369">POST</text>
+    <text x="915" y="486">publish</text><text x="915" y="508">consume</text>
+    <text x="805" y="589">attempts</text>
+    <text x="600" y="700">Same attempt stream, separate consumer group</text>
+  </g>
+  <g transform="translate(40 100)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Gateway</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">01</text>
+    <text x="20" y="80" class="detail">Bearer key · Redis quota</text>
+  </g>
+  <g transform="translate(450 100)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Ingestion</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">03</text>
+    <text x="20" y="80" class="detail">Validate · deduplicate</text>
+  </g>
+  <g transform="translate(860 100)">
+    <rect width="300" height="110" rx="14" fill="#142c49" stroke="#375d83" stroke-width="2"/>
+    <text x="20" y="44" class="name">MySQL</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#8fc9ff">SQL</text>
+    <text x="20" y="80" class="detail">Events · targets · outbox</text>
+  </g>
+  <g transform="translate(40 324)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Endpoints</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">02</text>
+    <text x="20" y="80" class="detail">Register · pause · resume</text>
+  </g>
+  <g transform="translate(450 324)">
+    <rect width="300" height="110" rx="14" fill="#30281f" stroke="#795c3a" stroke-width="2"/>
+    <text x="20" y="44" class="name">Receiver</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#ffcf88">HTTP</text>
+    <text x="20" y="80" class="detail">Approved webhook URL</text>
+  </g>
+  <g transform="translate(860 324)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Delivery</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">04</text>
+    <text x="20" y="80" class="detail">Dispatch · sign · retry</text>
+  </g>
+  <g transform="translate(40 548)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Notifications</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">06</text>
+    <text x="20" y="80" class="detail">WebSocket to console</text>
+  </g>
+  <g transform="translate(450 548)">
+    <rect width="300" height="110" rx="14" fill="#102d33" stroke="#2e706b" stroke-width="2"/>
+    <text x="20" y="44" class="name">Analytics</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#59e4ce">05</text>
+    <text x="20" y="80" class="detail">History in MongoDB</text>
+  </g>
+  <g transform="translate(860 548)">
+    <rect width="300" height="110" rx="14" fill="#142c49" stroke="#375d83" stroke-width="2"/>
+    <text x="20" y="44" class="name">Kafka</text>
+    <text x="280" y="42" text-anchor="end" class="num" fill="#8fc9ff">LOG</text>
+    <text x="20" y="80" class="detail">Jobs · attempts · dead letters</text>
+  </g>
+</svg>
