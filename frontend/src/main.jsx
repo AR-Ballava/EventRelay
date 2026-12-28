@@ -1,8 +1,10 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowUpRight, Github, Unplug, Webhook, Activity, CheckCircle2, Timer } from 'lucide-react'
+import { ArrowUpRight, Github, LogOut, Webhook, Activity, CheckCircle2, Timer, ArrowRight } from 'lucide-react'
+import Console, { request } from './Console'
 import '@fontsource-variable/dm-sans'
 import './style.css'
+import './console.css'
 
 const repository = 'https://github.com/AR-Ballava/EventRelay'
 
@@ -31,21 +33,44 @@ function Preview() {
 }
 
 function App() {
+  const [token, setToken] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function connect(e) {
+    e.preventDefault()
+    const key = new FormData(e.target).get('key').trim()
+    setBusy(true)
+    setError('')
+    try {
+      await request(key, '/endpoints')
+      setToken(key)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <>
       <header>
         <strong><Webhook /> EventRelay</strong>
-        <a href={repository}><Github size={18} /> GitHub <ArrowUpRight size={16} /></a>
+        {token ? <button className="quiet" onClick={() => setToken('')}><LogOut /> Disconnect</button>
+          : <a href={repository}><Github size={18} /> GitHub <ArrowUpRight size={16} /></a>}
       </header>
-      <main>
+      {token ? <Console token={token} /> : <main>
         <section>
-          <div className="status">Coming soon</div>
+          <div className="status">Operator console</div>
           <h1>Webhook delivery<br /><em>you can trace.</em></h1>
           <p>Follow each event from your app to its destination. See delivery attempts, track retries and investigate failures in one place.</p>
-          <aside><Unplug size={17} /> Backend connection pending</aside>
+          <form onSubmit={connect} className="connect">
+            <label htmlFor="key">Workspace API key</label>
+            <div><input name="key" id="key" type="password" autoComplete="off" required placeholder="Enter RELAY_API_KEY" />
+              <button disabled={busy}>{busy ? 'Connecting…' : 'Connect'} <ArrowRight /></button></div>
+            {error && <span role="alert">{error}</span>}
+          </form>
         </section>
         <Preview />
-      </main>
+      </main>}
       <footer>Built by Ballava Tandi <span>Java 21 &nbsp; / &nbsp; Spring Boot &nbsp; / &nbsp; React</span></footer>
     </>
   )
